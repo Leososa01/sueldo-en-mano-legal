@@ -1,14 +1,15 @@
 {
-  "version": 11,
+  "version": 12,
   "vigenciaDesde": "2026-07-01",
-  "actualizado": "2026-12-01",
+  "actualizado": "2026-12-23",
   "fuentes": {
     "escala": "https://www.afip.gob.ar/gananciasYBienes/ganancias/personas-humanas-sucesiones-indivisas/declaracion-jurada/documentos/Tabla-Art-94-LIG-per-jul-a-dic-2026.pdf",
     "deducciones": "https://www.afip.gob.ar/gananciasYBienes/ganancias/personas-humanas-sucesiones-indivisas/deducciones/documentos/Deducciones-personales-art-30-jul-dic-2026.pdf",
     "topeSipa": "Movilidad DNU 274/2024 = IPC INDEC de M-2 (datos.gob.ar, serie 148.3_INIVELNAL_DICI_M_26). Calculado por el robot: 2026-12: 2.17%. Reproduce al centavo las Res. ANSES 2026.",
     "topeSeguroVida": "Art. 85 inc. b LIG - tope anual del periodo fiscal 2026 (se actualiza por IPC cada anio fiscal)",
     "diasNoLaborables": "Art. 7 Ley 27.399: hasta 3 días no laborables con fines turísticos por año. NO son feriados (art. 167 LCT: si se trabaja se paga como día común). Los publica el robot de feriados con el calendario oficial, solo los que quedan por delante.",
-    "feriados": "Calendario oficial de Jefatura de Gabinete (argentina.gob.ar/jefatura/feriados-nacionales-AAAA, holidays-AAAA-es.json), controlado contra ArgentinaDatos. Robot diario (scripts/feriados.py). Años decretados al 2026-10-26: 2026."
+    "feriados": "Calendario oficial de Jefatura de Gabinete (argentina.gob.ar/jefatura/feriados-nacionales-AAAA, holidays-AAAA-es.json), controlado contra ArgentinaDatos. Robot diario (scripts/feriados.py). Años decretados al 2026-10-26: 2026.",
+    "prestacionDesempleo": "Ley 24.013, arts. 118 y 135; fórmula de la Res. 15/2023 del Consejo del Salario (mínimo = la mitad del SMVM, máximo = el SMVM entero), mantenida por la Res. 4/2026. Tabla de argentina.gob.ar/trabajo/consejodelsalario, controlada contra la serie 57.1_SMVMM_0_M_34 de datos.gob.ar. Robot diario (scripts/desempleo.py). Una fila por mes desde que rige; la app toma la última que ya rige. Último mes leído al 2026-12-23: 2026-12."
   },
   "ganancias": {
     "gniAnual": 5585736.93,
@@ -167,6 +168,26 @@
       "fecha": "2026-11-11",
       "nombre": "Visita de Su Santidad el Papa León XIV",
       "donde": "Provincia de Buenos Aires"
+    }
+  ],
+  "prestacionDesempleo": [
+    {
+      "desde": "2026-10-01",
+      "minimo": 195600,
+      "maximo": 391200,
+      "fuente": "https://www.argentina.gob.ar/trabajo/consejodelsalario"
+    },
+    {
+      "desde": "2026-11-01",
+      "minimo": 199400,
+      "maximo": 398800,
+      "fuente": "https://www.argentina.gob.ar/trabajo/consejodelsalario"
+    },
+    {
+      "desde": "2026-12-01",
+      "minimo": 203200,
+      "maximo": 406400,
+      "fuente": "https://www.argentina.gob.ar/trabajo/consejodelsalario"
     }
   ]
 }

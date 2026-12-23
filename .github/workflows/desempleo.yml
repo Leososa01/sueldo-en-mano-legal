@@ -1,0 +1,113 @@
+name: Prestación por desempleo del mes (automático)
+
+# Los montos mínimo y máximo del seguro de desempleo los fija el Consejo del
+# Salario con el salario mínimo, y desde la Res. 4/2026 cambian todos los
+# meses (la mitad del SMVM y el SMVM entero). El robot lee la tabla de
+# argentina.gob.ar/trabajo/consejodelsalario y la controla contra la serie
+# del salario mínimo de datos.gob.ar y contra la fórmula (ver
+# scripts/desempleo.py). Cuando todo coincide publica solo, como el tope del
+# SIPA y los feriados: commit directo a main, sin PR. Un mes que no cierra no
+# se publica y abre un issue para que lo mire una persona. También abre un
+# issue si el robot falla.
+#
+# Corre todos los días a las 09:45 de Argentina (después del tope del SIPA y
+# de los feriados, para no pisarse al hacer push). Los días sin un mes nuevo
+# no hace nada.
+
+on:
+  schedule:
+    - cron: "45 12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: pizarra-desempleo
+  cancel-in-progress: false
+
+jobs:
+  desempleo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: pip install requests
+
+      - name: Leer la tabla del Consejo del Salario y controlarla
+        # El error queda en un archivo FUERA del repo para que el issue de abajo lo cuente.
+        run: |
+          set +e
+          python scripts/desempleo.py 2> "$RUNNER_TEMP/error-robot.txt"
+          estado=$?
+          cat "$RUNNER_TEMP/error-robot.txt" >&2
+          exit $estado
+
+      - name: Publicar si cambió
+        run: |
+          if git diff --quiet -- parametros.json; then
+            echo "Sin cambios."
+            exit 0
+          fi
+          git config user.name "robot-desempleo"
+          git config user.email "robot@sueldo-en-mano"
+          VERSION=$(python -c "import json; print(json.load(open('parametros.json'))['version'])")
+          MES=$(python -c "import json; print(json.load(open('parametros.json'))['prestacionDesempleo'][-1]['desde'][:7])")
+          git add parametros.json
+          git commit -m "Pizarra v${VERSION}: prestación por desempleo hasta ${MES} (robot, Consejo del Salario)"
+          # Los otros robots pueden haber publicado en el medio.
+          git pull --rebase
+          git push
+
+      - name: Avisar si un mes no cierra
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f desacuerdos-desempleo.txt ]; then
+            exit 0
+          fi
+          TITULO="Prestación por desempleo: un mes de la tabla del Consejo no cierra"
+          if [ -n "$(gh issue list --state open --search "in:title \"$TITULO\"" --json number --jq '.[].number')" ]; then
+            echo "Ya hay un issue abierto."
+            exit 0
+          fi
+          {
+            echo "El robot de la prestación por desempleo no publicó estos meses porque la tabla del Consejo del Salario, la serie del salario mínimo de datos.gob.ar o la fórmula (mínimo = la mitad del salario mínimo, máximo = el entero) no coinciden:"
+            echo
+            sed 's/^/- /' desacuerdos-desempleo.txt
+            echo
+            echo "Mirá la tabla en https://www.argentina.gob.ar/trabajo/consejodelsalario y la resolución del Consejo en el Boletín Oficial. Si el Consejo cambió la fórmula, hay que enseñársela a controlar() en scripts/desempleo.py."
+            echo "Mientras tanto, la app sigue con el último mes publicado (dice de qué mes son los montos)."
+          } > cuerpo.md
+          gh issue create --title "$TITULO" --body-file cuerpo.md
+
+      - name: Avisar si el robot falló
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITULO="El robot de la prestación por desempleo falló"
+          if [ -n "$(gh issue list --state open --search "in:title \"$TITULO\"" --json number --jq '.[].number')" ]; then
+            echo "Ya hay un issue abierto: no se repite cada día."
+            exit 0
+          fi
+          {
+            echo "El robot de la prestación por desempleo terminó con error y no publicó nada (la pizarra quedó como estaba)."
+            echo
+            echo "Corrida: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo
+            if [ -s "$RUNNER_TEMP/error-robot.txt" ]; then
+              echo '```'
+              tail -n 20 "$RUNNER_TEMP/error-robot.txt"
+              echo '```'
+            fi
+            echo
+            echo "Mientras siga así, la app no toma los montos de los meses nuevos (muestra el último publicado y dice de qué mes es). Cerrá este issue cuando quede arreglado: si vuelve a fallar, se abre otro."
+          } > cuerpo.md
+          gh issue create --title "$TITULO" --body-file cuerpo.md
