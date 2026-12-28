@@ -15,7 +15,8 @@ actualizar automáticamente hazlo»):
     entre +0 % y +60 %. La ley 27.743 (art. 71) los actualiza a todos por el
     mismo IPC, así que un PDF mal leído no puede dar un factor parejo.
   - Con un Pull Request para revisión humana en cualquier otro caso (factores
-    desparejos, un salto raro, o un tope SIPA cargado a mano).
+    desparejos, un salto raro, o un tope SIPA cargado a mano, que carga solo
+    el tope y no mira los PDF).
 El script lo avisa por GITHUB_OUTPUT (directo=true/false).
 
 Si algo no se puede leer o no cierra, el script termina con error y NO toca
@@ -236,9 +237,51 @@ def avisar_salida(directo):
             f.write(f"directo={'true' if directo else 'false'}\n")
 
 
+def con_tope_a_mano(actual, tope, mes):
+    """
+    La pizarra con ese tope del SIPA y nada más. Las tablas de ARCA son de la
+    corrida de los lunes, y en enero y en julio pueden no haber salido: hasta el
+    28/12/2026 se leían igual, y sin los PDF el tope cargado se perdía en verde.
+
+    El tope lleva su PROPIA fecha: ANSES lo mueve todos los meses, mientras que
+    el `vigenciaDesde` de la pizarra es el de las tablas de ARCA, que cambian
+    por semestre. La app archiva el tope en el mes que dice acá para armar el
+    historial que necesita Ganancias; si compartieran fecha, los seis topes del
+    semestre se pisarían entre ellos. El `historico` lo arma el robot del tope
+    (scripts/tope_sipa.py): se conserva y se le suma este mes.
+    """
+    historico = dict((actual.get("aportes") or {}).get("historico") or {})
+    historico[mes] = tope
+    return dict(actual, aportes={
+        "baseImponibleTope": tope,
+        "vigenciaDesde": f"{mes}-01",
+        "historico": dict(sorted(historico.items())),
+    })
+
+
+def con_las_tablas(actual, hoy):
+    """La pizarra con la escala y las deducciones de los PDF de ARCA del semestre."""
+    url_escala, url_deducciones = urls_semestre(hoy)
+    pdf_deducciones = bajar(url_deducciones)
+    proyectar = hay_que_proyectar(pdf_deducciones)
+    escala = extraer_escala(bajar(url_escala), proyectar)
+    deducciones = extraer_deducciones(pdf_deducciones, proyectar)
+    controlar_horizonte(escala, deducciones)
+    return dict(
+        actual,
+        # OJO: se PARTE de las ganancias actuales y recién encima se pisan las que el
+        # robot sabe leer. Si se reemplazara el objeto entero, cada corrida borraría
+        # los campos que este script NO extrae de los PDF de ARCA — hoy
+        # `topeSeguroVidaAnual` (art. 85 inc. b, que vive en otra tabla y se carga a
+        # mano). Sería un bug silencioso: la corrida del lunes borra el campo y la
+        # app cae a su valor de fábrica sin avisar nada.
+        ganancias=dict(actual.get("ganancias", {}), **deducciones, escalaAnual=escala),
+        fuentes=dict(actual.get("fuentes", {}), escala=url_escala, deducciones=url_deducciones),
+    )
+
+
 def main():
     hoy = date.today()
-    url_escala, url_deducciones = urls_semestre(hoy)
     # Tope SIPA opcional por línea de comandos (workflow_dispatch manual).
     # 1er argumento: el tope. 2do (opcional): desde qué mes rige, "AAAA-MM".
     # Por defecto el mes de hoy — pasalo a mano si cargás el tope tarde (el de
@@ -251,36 +294,7 @@ def main():
     with open("parametros.json", encoding="utf-8") as f:
         actual = json.load(f)
 
-    pdf_deducciones = bajar(url_deducciones)
-    proyectar = hay_que_proyectar(pdf_deducciones)
-    escala = extraer_escala(bajar(url_escala), proyectar)
-    deducciones = extraer_deducciones(pdf_deducciones, proyectar)
-    controlar_horizonte(escala, deducciones)
-
-    nuevo = dict(actual)
-    # OJO: se PARTE de las ganancias actuales y recién encima se pisan las que el
-    # robot sabe leer. Si se reemplazara el objeto entero, cada corrida borraría
-    # los campos que este script NO extrae de los PDF de ARCA — hoy
-    # `topeSeguroVidaAnual` (art. 85 inc. b, que vive en otra tabla y se carga a
-    # mano). Sería un bug silencioso: la corrida del lunes borra el campo y la
-    # app cae a su valor de fábrica sin avisar nada.
-    nuevo["ganancias"] = dict(actual.get("ganancias", {}), **deducciones, escalaAnual=escala)
-    if tope_manual:
-        # El tope del SIPA lleva su PROPIA fecha: ANSES lo mueve todos los meses,
-        # mientras que el `vigenciaDesde` de abajo es el de las tablas de ARCA,
-        # que cambian por semestre. La app archiva el tope en el mes que dice acá
-        # para armar el historial que necesita Ganancias; si compartieran fecha,
-        # los seis topes del semestre se pisarían entre ellos.
-        # Se conserva `historico` (lo arma el robot del tope, scripts/tope_sipa.py)
-        # y se le suma este mes: reemplazar el objeto entero lo borraba.
-        historico = dict((actual.get("aportes") or {}).get("historico") or {})
-        historico[mes_tope] = tope_manual
-        nuevo["aportes"] = {
-            "baseImponibleTope": tope_manual,
-            "vigenciaDesde": f"{mes_tope}-01",
-            "historico": dict(sorted(historico.items())),
-        }
-    nuevo["fuentes"] = dict(actual.get("fuentes", {}), escala=url_escala, deducciones=url_deducciones)
+    nuevo = con_tope_a_mano(actual, tope_manual, mes_tope) if tope_manual else con_las_tablas(actual, hoy)
 
     sin_meta_actual = {k: v for k, v in actual.items() if k not in ("version", "actualizado")}
     sin_meta_nuevo = {k: v for k, v in nuevo.items() if k not in ("version", "actualizado")}
@@ -290,7 +304,8 @@ def main():
 
     nuevo["version"] = actual["version"] + 1
     nuevo["actualizado"] = hoy.isoformat()
-    nuevo["vigenciaDesde"] = f"{hoy.year}-07-01" if hoy.month >= 7 else f"{hoy.year}-01-01"
+    if not tope_manual:
+        nuevo["vigenciaDesde"] = f"{hoy.year}-07-01" if hoy.month >= 7 else f"{hoy.year}-01-01"
 
     factor = None if tope_manual else factor_parejo(actual.get("ganancias", {}), nuevo["ganancias"])
     avisar_salida(factor is not None)

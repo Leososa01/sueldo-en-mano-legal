@@ -189,14 +189,12 @@ def main():
         falta = mes_siguiente(ultimo)
         ipc_que_falta = mes_menos(falta, 2)
         print(f"El tope de {falta} todavía no se puede calcular: a datos.gob.ar le falta el IPC de {ipc_que_falta}.")
-        if hoy.day >= DIA_LIMITE:
+        # Si falta el de un mes que ya pasó, desde el día 1: sin el archivo, el
+        # workflow lo da por resuelto y cierra el aviso.
+        if hoy.day >= DIA_LIMITE or falta < mes_hoy:
             with open(ATRASO, "w", encoding="utf-8") as f:
                 f.write(f"{falta}\n")
-                f.write(
-                    f"Hoy es {hoy.isoformat()} y el tope del SIPA de {falta} todavía no salió: la API de "
-                    f"datos.gob.ar (serie {SERIE_IPC}) no tiene el IPC de {ipc_que_falta}, que el INDEC "
-                    f"publica a mediados del mes anterior. La app sigue con el tope de {ultimo}.\n"
-                )
+                f.write(f"El tope de aportes de {falta} todavía no salió: la app sigue con el de {ultimo}.\n")
 
     if nuevo["aportes"] == actual.get("aportes") and not seguro:
         print(f"Sin cambios: el último tope publicado es el de {ultimo}.")

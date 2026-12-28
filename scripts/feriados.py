@@ -254,7 +254,7 @@ def main():
         f.write("\n")
     for anio in decretados:
         print(f"{anio}: {len(feriados[str(anio)])} feriados nacionales, "
-              f"{len(puentes_por_anio[str(anio)])} puentes, {len(regionales_por_anio[str(anio)])} regionales")
+              f"{len(puentes_por_anio[str(anio)])} puentes, {len(regionales_por_anio.get(str(anio), []))} regionales")
     print(f"parametros.json -> version {nuevo['version']}")
 
 

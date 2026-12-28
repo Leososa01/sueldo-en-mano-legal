@@ -8,7 +8,8 @@ name: Feriados del año (automático)
 # Cuando no coinciden, ese año no se toca y se abre un issue para que lo mire
 # una persona. También abre un issue si el robot falla o si hay un feriado
 # regional que no entiende: del 10/11 al 16/11/2026 estuvo en rojo todos los
-# días sin que nadie se enterara (el correo de GitHub no se mira).
+# días sin que nadie se enterara (el correo de GitHub no se mira). Los avisos
+# salen de scripts/avisar.sh y se cierran solos cuando el problema ya no está.
 #
 # Corre todos los días a las 09:30 de Argentina (media hora después del tope
 # del SIPA, para no pisarse al hacer push). Los días sin novedades no hace nada.
@@ -44,6 +45,7 @@ jobs:
         run: python scripts/feriados.py 2> error-feriados.txt || { cat error-feriados.txt; exit 1; }
 
       - name: Publicar si cambió
+        id: publicar
         run: |
           if git diff --quiet -- parametros.json; then
             echo "Sin cambios."
@@ -62,12 +64,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ ! -f desacuerdos-feriados.txt ]; then
-            exit 0
-          fi
           TITULO="Feriados: el calendario oficial y ArgentinaDatos no coinciden"
-          if [ -n "$(gh issue list --state open --search "in:title \"$TITULO\"" --json number --jq '.[].number')" ]; then
-            echo "Ya hay un issue abierto."
+          if [ ! -f desacuerdos-feriados.txt ]; then
+            bash scripts/avisar.sh cerrar "$TITULO" "Hoy ya no hay diferencias entre las dos fuentes. No hay que hacer nada."
             exit 0
           fi
           {
@@ -75,21 +74,19 @@ jobs:
             echo
             sed 's/^/- /' desacuerdos-feriados.txt
             echo
-            echo "Mirá el calendario oficial (argentina.gob.ar/jefatura/feriados-nacionales-AAAA) y el decreto."
-            echo "Mientras tanto, la app sigue con lo que había publicado (o con su cálculo por la ley)."
+            echo "**Qué hacer:** pedile a Claude que lo mire. Mientras tanto, la app sigue con lo que había publicado (o con su cálculo por la ley)."
+            echo
+            echo "Para la revisión: el calendario oficial (argentina.gob.ar/jefatura/feriados-nacionales-AAAA) y el decreto."
           } > cuerpo.md
-          gh issue create --title "$TITULO" --body-file cuerpo.md
+          bash scripts/avisar.sh abrir "$TITULO" cuerpo.md
 
       - name: Avisar si hay un feriado regional que no entiende
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ ! -f dudas-feriados.txt ]; then
-            exit 0
-          fi
           TITULO="Feriados: hay un feriado regional que el robot no entiende"
-          if [ -n "$(gh issue list --state open --search "in:title \"$TITULO\"" --json number --jq '.[].number')" ]; then
-            echo "Ya hay un issue abierto."
+          if [ ! -f dudas-feriados.txt ]; then
+            bash scripts/avisar.sh cerrar "$TITULO" "Hoy el robot entendió todos los feriados regionales. No hay que hacer nada."
             exit 0
           fi
           {
@@ -97,31 +94,24 @@ jobs:
             echo
             sed 's/^/- /' dudas-feriados.txt
             echo
-            echo "Seguramente el calendario oficial cambió cómo escribe el lugar. Hay que enseñárselo a leer_especial() en scripts/feriados.py."
+            echo "**Qué hacer:** pedile a Claude que lo mire. Los feriados nacionales están bien."
+            echo
+            echo "Para la revisión: seguramente el calendario oficial cambió cómo escribe el lugar. Hay que enseñárselo a leer_especial() en scripts/feriados.py."
           } > cuerpo.md
-          gh issue create --title "$TITULO" --body-file cuerpo.md
+          bash scripts/avisar.sh abrir "$TITULO" cuerpo.md
 
       - name: Avisar si el robot falló
-        if: failure()
+        # Si ya publicó, lo que falló es un aviso: se repite solo mañana.
+        if: failure() && steps.publicar.outcome != 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TITULO="El robot de feriados falló"
-          if [ -n "$(gh issue list --state open --search "in:title \"$TITULO\"" --json number --jq '.[].number')" ]; then
-            echo "Ya hay un issue abierto: no se repite cada día."
-            exit 0
-          fi
-          {
-            echo "El robot de feriados terminó con error y no publicó nada (la pizarra quedó como estaba)."
-            echo
-            echo "Corrida: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-            echo
-            if [ -s error-feriados.txt ]; then
-              echo '```'
-              tail -n 20 error-feriados.txt
-              echo '```'
-            fi
-            echo
-            echo "Mientras siga así, la app no toma un decreto de feriados nuevo. Cerrá este issue cuando quede arreglado: si vuelve a fallar, se abre otro."
-          } > cuerpo.md
-          gh issue create --title "$TITULO" --body-file cuerpo.md
+          bash scripts/avisar.sh falla "El robot de feriados falló" \
+            "Mientras siga así, la app no toma un decreto de feriados nuevo." \
+            error-feriados.txt
+
+      # Al final, y no antes: si cerrar falla, no es que haya fallado el robot.
+      - name: Cerrar el aviso de falla cuando vuelve a andar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/avisar.sh cerrar "El robot de feriados falló" "Volvió a andar solo. No hay que hacer nada."

@@ -2,8 +2,9 @@ name: Actualizar parámetros fiscales
 
 # Avisa con un issue si el robot falla (17/11/2026): hasta entonces, si ARCA
 # cambiaba el nombre de un PDF, el robot fallaba todos los lunes sin que nadie
-# se enterara. En enero y en julio, las dos primeras semanas sin los PDF del
-# semestre nuevo no son una falla: el robot espera (ver el script).
+# se enterara. Lo cierra cuando vuelve a andar (scripts/avisar.sh). En enero y
+# en julio, las dos primeras semanas sin los PDF del semestre nuevo no son una
+# falla: el robot espera (ver el script).
 
 on:
   schedule:
@@ -16,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       tope_sipa:
-        description: "Tope SIPA mensual nuevo (ej: 4594798.23). Vacío = no tocar."
+        description: "Tope SIPA mensual nuevo (ej: 4594798.23): carga solo eso. Vacío = no tocar."
         required: false
         default: ""
       mes_tope:
@@ -68,48 +69,56 @@ jobs:
           git pull --rebase
           git push
 
+      - name: Escribir el texto del Pull Request
+        if: steps.robot.outputs.directo != 'true'
+        env:
+          TOPE_SIPA: ${{ github.event.inputs.tope_sipa }}
+        run: |
+          {
+            if [ -n "$TOPE_SIPA" ]; then
+              MES=$(python -c "import json; print(json.load(open('parametros.json'))['aportes']['vigenciaDesde'][:7])")
+              echo "Es el tope del SIPA de $MES, cargado a mano: $TOPE_SIPA."
+              echo
+              echo "**Qué hacer:** pedile a Claude que lo compare con la resolución de ANSES de ese mes."
+            else
+              echo "El robot encontró valores nuevos en los PDF oficiales de ARCA. Pasaron la validación matemática (alícuotas, montos fijos que cierran, relación 4,8×, mínimo no imponible contra el primer tramo), pero NO subieron todos por el mismo factor: por eso no se publicaron solos."
+              echo
+              echo "**Qué hacer:** pedile a Claude que compare estos valores contra los PDF oficiales."
+            fi
+            echo
+            echo "Si está todo bien, abrilo en GitHub con el enlace de este correo, tocá «Merge pull request» y después «Confirm merge». Ahí la pizarra se publica sola y las apps toman los valores nuevos al abrir con internet."
+            echo
+            echo "Aviso para @$GITHUB_REPOSITORY_OWNER."
+          } > "$RUNNER_TEMP/pr.md"
+
       - name: Abrir Pull Request si hay cambios que revisar
         if: steps.robot.outputs.directo != 'true'
         uses: peter-evans/create-pull-request@v8
         with:
           commit-message: "Parámetros fiscales nuevos (ARCA/ANSES)"
           title: "📊 Parámetros fiscales nuevos — revisar y aprobar"
-          body: |
-            El robot encontró valores nuevos en los PDFs oficiales de ARCA
-            (y/o un tope SIPA cargado a mano). Ya pasaron la validación
-            matemática (alícuotas, montos fijos que cierran, relación 4,8×,
-            mínimo no imponible contra el primer tramo), pero NO subieron
-            todos por el mismo factor: por eso no se publicaron solos.
-
-            **Revisá el diff contra los PDF oficiales y aprobá con Merge.**
-            Al mergear, la pizarra se publica sola y las apps toman los
-            valores nuevos al abrir con internet.
-          branch: robot/parametros-fiscales
+          body-path: ${{ runner.temp }}/pr.md
+          # El tope a mano va en su propia rama: si no, la corrida de los lunes lo pisaba.
+          branch: ${{ github.event.inputs.tope_sipa && 'robot/tope-a-mano' || 'robot/parametros-fiscales' }}
           delete-branch: true
           # Solo la pizarra: cualquier otro archivo que quede en la carpeta no va.
           add-paths: parametros.json
 
+      # El tope a mano no lee ARCA: si falla, lo ve en rojo quien lo cargó, y si
+      # anda, no quiere decir que ARCA haya vuelto.
       - name: Avisar si el robot falló
-        if: failure()
+        if: failure() && !github.event.inputs.tope_sipa
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TITULO="El robot de las tablas de ARCA falló"
-          if [ -n "$(gh issue list --state open --search "in:title \"$TITULO\"" --json number --jq '.[].number')" ]; then
-            echo "Ya hay un issue abierto: no se repite cada lunes."
-            exit 0
-          fi
-          {
-            echo "El robot de las tablas de Ganancias de ARCA terminó con error y no publicó nada (la pizarra quedó como estaba)."
-            echo
-            echo "Corrida: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-            echo
-            if [ -s "$RUNNER_TEMP/error-robot.txt" ]; then
-              echo '```'
-              tail -n 20 "$RUNNER_TEMP/error-robot.txt"
-              echo '```'
-            fi
-            echo
-            echo "Mientras siga así, la app no toma las tablas nuevas de Ganancias (la escala y las deducciones del semestre). Cerrá este issue cuando quede arreglado: si vuelve a fallar, se abre otro."
-          } > cuerpo.md
-          gh issue create --title "$TITULO" --body-file cuerpo.md
+          bash scripts/avisar.sh falla "El robot de las tablas de ARCA falló" \
+            "Mientras siga así, la app no toma las tablas nuevas de Ganancias (la escala y las deducciones del semestre)." \
+            "$RUNNER_TEMP/error-robot.txt" \
+            semanal
+
+      # Al final, y no antes: si cerrar falla, no es que haya fallado el robot.
+      - name: Cerrar el aviso de falla cuando vuelve a andar
+        if: ${{ !github.event.inputs.tope_sipa }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/avisar.sh cerrar "El robot de las tablas de ARCA falló" "Volvió a andar solo. No hay que hacer nada."

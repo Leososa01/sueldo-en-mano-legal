@@ -8,7 +8,8 @@ name: Prestación por desempleo del mes (automático)
 # scripts/desempleo.py). Cuando todo coincide publica solo, como el tope del
 # SIPA y los feriados: commit directo a main, sin PR. Un mes que no cierra no
 # se publica y abre un issue para que lo mire una persona. También abre un
-# issue si el robot falla.
+# issue si el robot falla. Los dos se cierran solos cuando el problema ya no
+# está (scripts/avisar.sh).
 #
 # Corre todos los días a las 09:45 de Argentina (después del tope del SIPA y
 # de los feriados, para no pisarse al hacer push). Los días sin un mes nuevo
@@ -50,6 +51,7 @@ jobs:
           exit $estado
 
       - name: Publicar si cambió
+        id: publicar
         run: |
           if git diff --quiet -- parametros.json; then
             echo "Sin cambios."
@@ -69,12 +71,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ ! -f desacuerdos-desempleo.txt ]; then
-            exit 0
-          fi
           TITULO="Prestación por desempleo: un mes de la tabla del Consejo no cierra"
-          if [ -n "$(gh issue list --state open --search "in:title \"$TITULO\"" --json number --jq '.[].number')" ]; then
-            echo "Ya hay un issue abierto."
+          if [ ! -f desacuerdos-desempleo.txt ]; then
+            bash scripts/avisar.sh cerrar "$TITULO" "Hoy cierran todos los meses. No hay que hacer nada."
             exit 0
           fi
           {
@@ -82,32 +81,24 @@ jobs:
             echo
             sed 's/^/- /' desacuerdos-desempleo.txt
             echo
-            echo "Mirá la tabla en https://www.argentina.gob.ar/trabajo/consejodelsalario y la resolución del Consejo en el Boletín Oficial. Si el Consejo cambió la fórmula, hay que enseñársela a controlar() en scripts/desempleo.py."
-            echo "Mientras tanto, la app sigue con el último mes publicado (dice de qué mes son los montos)."
+            echo "**Qué hacer:** pedile a Claude que lo mire. Mientras tanto, la app sigue con el último mes publicado (dice de qué mes son los montos)."
+            echo
+            echo "Para la revisión: la tabla en https://www.argentina.gob.ar/trabajo/consejodelsalario y la resolución del Consejo en el Boletín Oficial. Si el Consejo cambió la fórmula, hay que enseñársela a controlar() en scripts/desempleo.py."
           } > cuerpo.md
-          gh issue create --title "$TITULO" --body-file cuerpo.md
+          bash scripts/avisar.sh abrir "$TITULO" cuerpo.md
 
       - name: Avisar si el robot falló
-        if: failure()
+        # Si ya publicó, lo que falló es un aviso: se repite solo mañana.
+        if: failure() && steps.publicar.outcome != 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TITULO="El robot de la prestación por desempleo falló"
-          if [ -n "$(gh issue list --state open --search "in:title \"$TITULO\"" --json number --jq '.[].number')" ]; then
-            echo "Ya hay un issue abierto: no se repite cada día."
-            exit 0
-          fi
-          {
-            echo "El robot de la prestación por desempleo terminó con error y no publicó nada (la pizarra quedó como estaba)."
-            echo
-            echo "Corrida: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-            echo
-            if [ -s "$RUNNER_TEMP/error-robot.txt" ]; then
-              echo '```'
-              tail -n 20 "$RUNNER_TEMP/error-robot.txt"
-              echo '```'
-            fi
-            echo
-            echo "Mientras siga así, la app no toma los montos de los meses nuevos (muestra el último publicado y dice de qué mes es). Cerrá este issue cuando quede arreglado: si vuelve a fallar, se abre otro."
-          } > cuerpo.md
-          gh issue create --title "$TITULO" --body-file cuerpo.md
+          bash scripts/avisar.sh falla "El robot de la prestación por desempleo falló" \
+            "Mientras siga así, la app no toma los montos de los meses nuevos (muestra el último publicado y dice de qué mes es)." \
+            "$RUNNER_TEMP/error-robot.txt"
+
+      # Al final, y no antes: si cerrar falla, no es que haya fallado el robot.
+      - name: Cerrar el aviso de falla cuando vuelve a andar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/avisar.sh cerrar "El robot de la prestación por desempleo falló" "Volvió a andar solo. No hay que hacer nada."
