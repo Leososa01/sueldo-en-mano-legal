@@ -39,10 +39,13 @@ EL TOPE DEL SEGURO DE VIDA (26/10/2026). Ya que este robot baja el IPC,
 también lleva el tope anual de las primas de seguro de vida de Ganancias
 (art. 85 inc. b): se actualiza una vez por año por la variación del IPC de
 octubre contra octubre del año anterior. Verificado al centavo: 573.817,13
-(2025) × IPC oct-2025 / oct-2024 = 753.472,14 (2026). Se publica el 1 de
-enero de cada año, nunca antes (antes de esa fecha el año que rige es el
-anterior), en ganancias.topeSeguroVidaAnual, con su año en
-ganancias.topeSeguroVidaAnio.
+(2025) × IPC oct-2025 / oct-2024 = 753.472,14 (2026). Se publica cuando la
+pizarra ya trae las tablas de Ganancias de ese año, nunca antes, en
+ganancias.topeSeguroVidaAnual, con su año en ganancias.topeSeguroVidaAnio.
+Hasta el 29/12/2026 iba el 1 de enero, y ARCA publica las tablas recién a
+mediados de mes: en el medio la pizarra es todavía la del año anterior, la app
+calcula con ella el ajuste de ese año (el que se salda en abril), y el tope del
+año nuevo se lo inflaba.
 """
 import json
 import sys
@@ -132,16 +135,18 @@ def calcular(actual, ipc, hoy):
 ANIO_SEGURO_VIDA_CARGADO = 2026
 
 
-def seguro_de_vida(ganancias, ipc, hoy):
+def seguro_de_vida(ganancias, ipc, anio_de_las_tablas):
     """
-    (año, tope) del seguro de vida del año de hoy, llevado por IPC de octubre
-    a octubre desde el último publicado; None si ya está al día.
+    (año, tope) del seguro de vida del año de las tablas de Ganancias que trae
+    la pizarra, llevado por IPC de octubre a octubre desde el último publicado;
+    None si ya está al día. El año es el de las tablas y no el de hoy: la app
+    usa el tope junto con ellas.
     """
     anio = int(ganancias.get("topeSeguroVidaAnio") or ANIO_SEGURO_VIDA_CARGADO)
     tope = ganancias.get("topeSeguroVidaAnual")
-    if tope is None or anio >= hoy.year:
+    if tope is None or anio >= anio_de_las_tablas:
         return None
-    while anio < hoy.year:
+    while anio < anio_de_las_tablas:
         anio += 1
         oct_antes, oct_antes2 = f"{anio - 1}-10", f"{anio - 2}-10"
         if oct_antes not in ipc or oct_antes2 not in ipc:
@@ -168,7 +173,7 @@ def main():
         "vigenciaDesde": f"{ultimo}-01",
         "historico": historico,
     }
-    seguro = seguro_de_vida(actual.get("ganancias") or {}, ipc, hoy)
+    seguro = seguro_de_vida(actual.get("ganancias") or {}, ipc, int(actual["vigenciaDesde"][:4]))
     if seguro:
         anio_seguro, tope_seguro = seguro
         nuevo["ganancias"]["topeSeguroVidaAnual"] = tope_seguro
