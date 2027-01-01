@@ -3,8 +3,8 @@ name: Actualizar parámetros fiscales
 # Avisa con un issue si el robot falla (17/11/2026): hasta entonces, si ARCA
 # cambiaba el nombre de un PDF, el robot fallaba todos los lunes sin que nadie
 # se enterara. Lo cierra cuando vuelve a andar (scripts/avisar.sh). En enero y
-# en julio, las dos primeras semanas sin los PDF del semestre nuevo no son una
-# falla: el robot espera (ver el script).
+# en julio, que falten los PDF del semestre nuevo no es una falla hasta el día 24:
+# el robot espera (DIAS_DE_ESPERA, en el script).
 
 on:
   schedule:

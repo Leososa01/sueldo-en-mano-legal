@@ -54,7 +54,10 @@ BASE = "https://www.afip.gob.ar/gananciasYBienes/ganancias/personas-humanas-suce
 
 ALICUOTAS = [0.05, 0.09, 0.12, 0.15, 0.19, 0.23, 0.27, 0.31, 0.35]
 
-DIAS_DE_ESPERA = 14
+# Hasta qué día de enero o de julio es normal que ARCA no las tenga. Las últimas
+# tres salieron el 23/01/2025, el 16/01/2026 y el 20/07/2026: con 14 días (hasta
+# el 01/01/2027), el lunes 18 avisaba de una falla que no era.
+DIAS_DE_ESPERA = 24
 
 
 class TodaviaNoSalio(Exception):
